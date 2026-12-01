@@ -159,3 +159,37 @@ Al final todos los tests deben pasar.
 **Nota de entorno:** Starlette 1.x sugiere el paquete `httpx2` para su `TestClient`. No se pudo instalar en esta sesión, así que se usa `httpx`, que funciona igual; la advertencia está filtrada en `pyproject.toml`.
 
 **Resultado:** `131 passed`, estable en 5 corridas seguidas.
+
+## Etapa 5 — Documentación
+
+**Prompt:** el de arriba (etapa 5: "docs").
+
+**Qué generó la IA:**
+
+| Archivo | Contenido |
+|---|---|
+| `README.md` | Requisitos, instalación con `requirements.txt`, cómo correr con `uvicorn turnos.main:app --reload`, tabla con las URLs de las pantallas (`/kiosko`, `/operador`, `/pantalla`, más `/` y `/docs`), uso desde otros dispositivos de la red, variables de entorno, pruebas y estructura del proyecto. |
+| `docs/arquitectura.md` | El sistema como cliente-servidor (diagrama de despliegue), por qué HTTP + WebSocket, la arquitectura hexagonal con su tabla de puertos y adaptadores, el composition root y las pruebas de arquitectura. Para cada patrón GoF: el problema que resuelve, la solución y los archivos. Tabla "polimorfismo en lugar de if/elif", cómo cruza el evento del hilo al event loop, concurrencia, decisiones y alternativas, limitaciones conocidas, la API y las pruebas. |
+| `docs/uml/diagrama_clases.md` | Diagrama de clases en Mermaid agrupado por capa (`namespace` Dominio / Aplicación / Infraestructura), con los cinco patrones marcados y una tabla de lectura. |
+| `docs/uml/secuencia_solicitar_turno.md` | Diagrama de secuencia en Mermaid de "solicitar turno → notificación a la pantalla", con los participantes agrupados por capa, y su lectura paso a paso. |
+
+**Verificación:**
+
+- Todos los bloques Mermaid (clases, secuencia y despliegue) se validaron con `mermaid.parse` de Mermaid 11.17. Antes se comprobó que el validador sí rechaza un diagrama con errores.
+- Las instrucciones del README se probaron desde cero: copia limpia del proyecto, venv nuevo con Python 3.12, `pip install -r requirements.txt` y `pytest` → `131 passed`.
+
+**Resultado final:** `131 passed`. Un commit por etapa (5 en total).
+
+---
+
+## Resumen
+
+| Etapa | Commit | Pruebas acumuladas |
+|---|---|---|
+| 1. Dominio | `Etapa 1: dominio con patrones State, Strategy y Factory Method + pruebas` | 64 |
+| 2. Aplicación | `Etapa 2: casos de uso, Facade ServicioTurnos y Observer + pruebas` | 91 |
+| 3. SQLite | `Etapa 3: adaptador SQLiteTurnoRepository + pruebas de contrato` | 109 |
+| 4. FastAPI + WebSocket + HTML | `Etapa 4: API FastAPI, WebSocket en tiempo real y pantallas HTML` | 131 |
+| 5. Documentación | `Etapa 5: documentación, diagramas UML y README` | 131 |
+
+**Revisión humana recomendada:** probar las tres pantallas en un navegador real, porque la IA verificó el HTML y el JavaScript con pruebas automáticas y con `node --check`, pero no las vio dibujadas. También conviene revisar que las explicaciones de `arquitectura.md` coincidan con lo visto en clase.

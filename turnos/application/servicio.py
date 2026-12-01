@@ -1,7 +1,7 @@
 """Patrón FACADE: ServicioTurnos.
 
 Problema que resuelve: los adaptadores de entrada (la API HTTP y el
-WebSocket) necesitarían conocer y coordinar cinco casos de uso, la cola, la
+WebSocket) necesitarían conocer y coordinar seis casos de uso, la cola, la
 estrategia y las fábricas. El Facade les ofrece una interfaz pequeña con
 operaciones del negocio y esconde todo ese subsistema.
 
