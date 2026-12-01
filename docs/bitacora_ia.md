@@ -1,0 +1,81 @@
+# Bitácora de uso de IA — Turnos en vivo
+
+Herramienta: **Claude Code** (modelo Claude Opus 5.5), dentro de VS Code.
+El proyecto se construyó por etapas; al cerrar cada una se ejecutaron las pruebas y se hizo un commit de git.
+
+## Prompt usado
+
+En todas las etapas se usó el mismo prompt, sin cambios:
+
+```text
+Construye "Turnos en vivo", proyecto final de Arquitectura Cliente-Servidor (Python 3.12).
+Un negocio (barbería/consultorio) entrega turnos; un kiosko web pide turno, un panel de
+operador llama/atiende/cancela, y una pantalla pública muestra la cola EN TIEMPO REAL.
+Servidor FastAPI en mi computador, WebSocket para tiempo real, SQLite como base de datos.
+
+ESTILO: Arquitectura Hexagonal (puertos y adaptadores).
+turnos/domain/          entidades, patrones y PUERTOS (abc). Solo librería estándar.
+turnos/application/     casos de uso + Facade ServicioTurnos
+turnos/infrastructure/  adaptadores: SQLiteTurnoRepository, WebSocketNotificador, API FastAPI
+turnos/main.py          composition root: aquí y solo aquí se conectan las dependencias
+static/                 kiosko.html, operador.html, pantalla.html (HTML+JS simple, sin frameworks)
+tests/                  pytest
+docs/                   bitacora_ia.md, arquitectura.md, uml (Mermaid)
+
+REGLAS: domain/ no importa application/ ni infrastructure/ ni librerías externas.
+application/ solo depende de domain/. Prohibido if/elif sobre tipo o estado: usar polimorfismo.
+
+PATRONES GoF (cada uno resolviendo un problema concreto):
+- STATE: EstadoTurno abstracto -> Esperando, Llamado, Atendido, Cancelado.
+  Válidas: Esperando->Llamado->Atendido, Esperando->Cancelado, Llamado->Cancelado.
+  Inválida = excepción de dominio. Turno delega en su estado.
+- STRATEGY: EstrategiaOrden -> PorLlegada y ConPrioridad (preferenciales primero). Se inyecta en Cola.
+- FACTORY METHOD: CreadorTurno abstracto -> General "G-001", Preferencial "P-001", Cita "C-001".
+  Registro de fábricas para agregar tipos sin modificar código (OCP).
+- OBSERVER: puerto Notificador; los casos de uso notifican cada cambio; WebSocketNotificador
+  lo transmite a todos los clientes conectados.
+- FACADE: ServicioTurnos expone solicitar_turno, llamar_siguiente, atender, cancelar, estado_cola.
+
+Hazlo por etapas en este orden y haz un commit de git al terminar cada una:
+1 dominio+tests, 2 aplicación+tests, 3 SQLite, 4 FastAPI+WebSocket+HTML, 5 docs.
+En docs/bitacora_ia.md registra cada etapa: el prompt usado (este mismo) y qué generaste.
+docs/uml: diagrama de clases en Mermaid con capas y patrones, y uno de secuencia de
+"solicitar turno -> notificación a la pantalla".
+README con: cómo instalar (requirements.txt), cómo correr (uvicorn) y las URLs de las 3 pantallas.
+Al final todos los tests deben pasar.
+```
+
+---
+
+## Etapa 0 — Preparación del entorno
+
+**Prompt:** el de arriba. Después se envió un mensaje adicional:
+*"continúa. Python 3.12 ya quedó en …/cpython-3.12-macos-aarch64-none/bin/python3.12 — crea el venv del proyecto con ese Python y sigue con la etapa donde ibas."*
+
+**Qué hizo la IA:**
+
+- Detectó que el equipo solo tenía Python 3.9.6 del sistema (sin Homebrew, pyenv ni conda).
+- Instaló `uv` en un entorno virtual temporal y con él descargó **Python 3.12.16**, sin tocar el Python del sistema.
+- Creó la carpeta `turnos-en-vivo/`, el entorno virtual `.venv` con Python 3.12, el repositorio git (rama `main`) y la estructura de carpetas pedida.
+- Configuró la identidad de git solo para este repositorio, porque no había una global.
+
+## Etapa 1 — Dominio + pruebas
+
+**Prompt:** el de arriba (etapa 1: "dominio+tests").
+
+**Qué generó la IA** (`turnos/domain/`, solo librería estándar):
+
+| Archivo | Contenido |
+|---|---|
+| `excepciones.py` | `ErrorDominio` y sus subclases: `TransicionInvalida`, `TurnoNoEncontrado`, `ColaVacia`, `TipoTurnoDesconocido`, `TipoTurnoDuplicado`, `EstadoDesconocido`, `DatoInvalido`. |
+| `estados.py` | **State**: `EstadoTurno` (abc) con `llamar/atender/cancelar` que por defecto lanzan `TransicionInvalida`; `Esperando`, `Llamado`, `Atendido` y `Cancelado` sobrescriben solo las transiciones válidas. Tabla `nombre → clase` para reconstruir el estado desde la BD sin `if/elif`. |
+| `turno.py` | Entidad `Turno` (contexto del State): delega cada operación en su estado. `Prioridad` (IntEnum). |
+| `fabricas.py` | **Factory Method**: `CreadorTurno` (abc) con el factory method `crear_turno` y la operación `emitir`; `CreadorTurnoGeneral` (G), `CreadorTurnoPreferencial` (P, prioridad alta) y `CreadorTurnoCita` (C). `RegistroFabricas` permite agregar tipos sin modificar código y rechaza tipos o prefijos repetidos. |
+| `estrategias.py` | **Strategy**: `EstrategiaOrden` (abc), `PorLlegada` y `ConPrioridad`. |
+| `cola.py` | `Cola` (recibe la estrategia por el constructor) y `EstadoCola`, la instantánea inmutable que verán las pantallas. |
+| `eventos.py` | `TipoEvento` (StrEnum) y `EventoTurno`, que es lo que viaja hacia los observadores. |
+| `puertos.py` | Puertos: `TurnoRepository` y `Notificador` (el Observer). |
+
+**Pruebas** (`tests/`): `test_estados.py` (todas las transiciones válidas e inválidas), `test_fabricas.py` (códigos, registro y un tipo nuevo agregado sin modificar código), `test_cola.py` (las dos estrategias, una estrategia propia inyectada, la instantánea) y `test_arquitectura.py`. Esta última analiza el código con `ast` y verifica que `domain/` solo importe la librería estándar y que no haya `if/elif`, `match`, `isinstance` ni comparaciones con nombres de estado o tipo. Incluye además una prueba que comprueba que el detector sí encuentra infracciones.
+
+**Resultado:** `64 passed`.

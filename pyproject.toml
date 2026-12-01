@@ -1,0 +1,9 @@
+[project]
+name = "turnos-en-vivo"
+version = "1.0.0"
+description = "Turnos en vivo: kiosko, panel de operador y pantalla pública en tiempo real."
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
