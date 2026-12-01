@@ -124,3 +124,38 @@ Al final todos los tests deben pasar.
 - `RepositorioEnMemoria` se ajustó para cumplir el mismo contrato: actualizar un id inexistente lanza `TurnoNoEncontrado`.
 
 **Resultado:** `109 passed`.
+
+## Etapa 4 — FastAPI + WebSocket + HTML
+
+**Prompt:** el de arriba (etapa 4: "FastAPI+WebSocket+HTML").
+
+**Qué generó la IA:**
+
+| Archivo | Contenido |
+|---|---|
+| `turnos/infrastructure/api.py` | Adaptador de entrada FastAPI. Rutas REST: `GET /api/tipos`, `GET /api/cola`, `POST /api/turnos`, `POST /api/turnos/siguiente`, `POST /api/turnos/{id}/atender`, `POST /api/turnos/{id}/cancelar`. WebSocket en `/ws` y las páginas `/`, `/kiosko`, `/operador` y `/pantalla`. Las excepciones de dominio se traducen a códigos HTTP con una tabla (`CODIGOS_HTTP`: 404, 409, 422…); Starlette elige el manejador de la clase más específica, sin `if/elif`. |
+| `turnos/infrastructure/websocket_notificador.py` | **Observer** concreto. Los casos de uso son síncronos y corren en hilos; los WebSocket viven en el event loop de asyncio. `notificar` serializa el evento en ese instante y lo mete en una cola con `call_soon_threadsafe`; un único despachador la vacía en orden, así cada pantalla recibe los eventos en el orden en que ocurrieron. La foto inicial que recibe una pantalla al conectarse pasa por esa misma cola. Los clientes caídos se descartan. |
+| `turnos/infrastructure/notificador_consola.py` | Segundo observador: escribe cada evento en el log del servidor. |
+| `turnos/infrastructure/serializadores.py` | Conversión de dominio a JSON (el formato de transporte no le corresponde al dominio). |
+| `turnos/main.py` | **Composition root**: arma SQLite, el `DifusorEventos` con los dos observadores, el registro de fábricas, la estrategia (variable `TURNOS_ESTRATEGIA`), los casos de uso, el Facade y la API. `app = crear_aplicacion()` para `uvicorn turnos.main:app`. |
+| `static/kiosko.html` | Botones generados desde `/api/tipos` (un tipo nuevo aparece solo). Muestra el ticket con el número y cuántos turnos hay antes. |
+| `static/operador.html` | Puesto (se guarda en `localStorage`), "Llamar siguiente", listas "En atención" (Atendido / Cancelar) y "En espera" (Cancelar). Se actualiza en vivo. |
+| `static/pantalla.html` | Pantalla oscura para TV: turno actual grande con su puesto, llamados recientes y próximos. Animación y campanita (Web Audio, tras pulsar "Activar sonido") con cada `turno_llamado`. |
+| `static/index.html`, `comun.js`, `estilos.css` | Índice con enlaces a las tres pantallas. Utilidades compartidas: `fetch`, WebSocket con reconexión automática y creación de elementos sin `innerHTML`. Estilos. |
+
+**Cambio en el dominio:** `CreadorTurno` ganó un atributo opcional `descripcion`, para que el kiosko muestre ayuda bajo cada botón sin tener tipos escritos a mano en el HTML.
+
+**Pruebas:**
+
+- `tests/test_api.py` usa `TestClient` sobre el composition root real:
+  - Páginas y archivos estáticos.
+  - REST: flujo completo y traducción de errores a 404, 409 y 422.
+  - WebSocket: estado inicial, cada evento en orden y difusión a varias pantallas. Si una pantalla se va, las demás siguen recibiendo.
+  - Elección de la estrategia y que los datos sobreviven a un reinicio.
+- `tests/test_websocket_notificador.py` prueba el notificador aislado, con WebSockets falsos: 20 eventos enviados desde otro hilo llegan en orden exacto, y los clientes caídos se descartan.
+
+**Verificación manual:** se levantó `uvicorn` de verdad y un script hizo peticiones HTTP mientras un cliente WebSocket real escuchaba. Llegaron `turno_solicitado`, `turno_solicitado`, `turno_llamado` y `turno_atendido`, en orden. El JavaScript de las páginas se revisó con `node --check`.
+
+**Nota de entorno:** Starlette 1.x sugiere el paquete `httpx2` para su `TestClient`. No se pudo instalar en esta sesión, así que se usa `httpx`, que funciona igual; la advertencia está filtrada en `pyproject.toml`.
+
+**Resultado:** `131 passed`, estable en 5 corridas seguidas.

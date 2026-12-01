@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pantalla · Turnos en vivo</title>
+  <link rel="stylesheet" href="/static/estilos.css">
+</head>
+<body class="pantalla">
+  <main class="pantalla-main">
+    <section id="llamado" class="llamado-actual" aria-live="assertive">
+      <p class="etiqueta">Turno</p>
+      <p id="codigo" class="codigo">—</p>
+      <p id="destino" class="destino">Esperando el próximo llamado</p>
+    </section>
+
+    <aside class="lateral">
+      <section class="bloque">
+        <h2>Llamados recientes</h2>
+        <ul id="recientes"></ul>
+      </section>
+      <section class="bloque">
+        <h2>Próximos</h2>
+        <ol id="proximos"></ol>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="pie-pantalla">
+    <span id="reloj" class="reloj"></span>
+    <span id="estrategia"></span>
+    <button id="sonido" class="boton">🔈 Activar sonido</button>
+    <span id="conexion" class="conexion">Conectando…</span>
+  </footer>
+
+  <script src="/static/comun.js"></script>
+  <script>
+    "use strict";
+    const { conectar, el, indicadorConexion } = Turnos;
+    const $ = (id) => document.getElementById(id);
+    const MAX_PROXIMOS = 8;
+    let audio = null;
+
+    // El navegador solo deja reproducir sonido después de un clic del usuario.
+    $("sonido").addEventListener("click", () => {
+      audio = new AudioContext();
+      $("sonido").hidden = true;
+    });
+
+    function campanita() {
+      if (!audio) return;
+      [660, 880].forEach((frecuencia, i) => {
+        const oscilador = audio.createOscillator();
+        const volumen = audio.createGain();
+        const inicio = audio.currentTime + i * 0.25;
+        oscilador.frequency.value = frecuencia;
+        volumen.gain.setValueAtTime(0.25, inicio);
+        volumen.gain.exponentialRampToValueAtTime(0.001, inicio + 0.6);
+        oscilador.connect(volumen).connect(audio.destination);
+        oscilador.start(inicio);
+        oscilador.stop(inicio + 0.6);
+      });
+    }
+
+    function anunciar() {
+      const panel = $("llamado");
+      panel.classList.remove("anuncio");
+      void panel.offsetWidth; // reinicia la animación
+      panel.classList.add("anuncio");
+      campanita();
+    }
+
+    function filaTurno(t, detalle) {
+      return el("li", { dataset: { tipo: t.tipo } }, el("span", {}, t.codigo), el("small", {}, detalle));
+    }
+
+    function pintar({ cola }) {
+      const [actual, ...recientes] = cola.en_atencion;
+      $("llamado").dataset.tipo = actual ? actual.tipo : "";
+      $("codigo").textContent = actual ? actual.codigo : "—";
+      $("destino").textContent = actual ? `Pase a ${actual.puesto}` : "Esperando el próximo llamado";
+
+      $("recientes").replaceChildren(...(recientes.length
+        ? recientes.map((t) => filaTurno(t, t.puesto))
+        : [el("li", { class: "vacio" }, "Sin otros llamados")]));
+
+      const proximos = cola.en_espera.slice(0, MAX_PROXIMOS);
+      const restantes = cola.en_espera.length - proximos.length;
+      $("proximos").replaceChildren(...(proximos.length
+        ? proximos.map((t, i) => filaTurno(t, i === 0 ? "siguiente" : ""))
+        : [el("li", { class: "vacio" }, "No hay turnos en espera")]),
+        ...(restantes > 0 ? [el("li", { class: "vacio" }, `y ${restantes} más`)] : []));
+
+      $("estrategia").textContent = cola.estrategia;
+    }
+
+    // Reacciones especiales por tipo de evento (tabla, no if/else). Todas redibujan.
+    const reacciones = { turno_llamado: anunciar };
+    function alMensaje(mensaje) {
+      pintar(mensaje);
+      (reacciones[mensaje.evento] ?? (() => {}))(mensaje);
+    }
+
+    function tic() {
+      $("reloj").textContent = new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+    }
+    tic();
+    setInterval(tic, 10000);
+
+    conectar({ alMensaje, alCambiarConexion: indicadorConexion($("conexion")) });
+  </script>
+</body>
+</html>

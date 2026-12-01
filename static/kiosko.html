@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kiosko · Turnos en vivo</title>
+  <link rel="stylesheet" href="/static/estilos.css">
+</head>
+<body class="kiosko">
+  <header class="barra">
+    <span class="marca">Turnos en vivo · Kiosko</span>
+    <span id="conexion" class="conexion">Conectando…</span>
+  </header>
+
+  <main class="kiosko-main">
+    <section id="eleccion">
+      <h1>Bienvenido</h1>
+      <p class="sub">Toque el tipo de atención que necesita</p>
+      <div id="tipos" class="tipos"></div>
+      <p class="en-espera">Personas esperando ahora: <strong id="cuantos">–</strong></p>
+    </section>
+
+    <section id="ticket" class="ticket" hidden>
+      <p>Su turno es</p>
+      <p id="ticket-codigo" class="ticket-codigo"></p>
+      <p id="ticket-detalle"></p>
+      <p class="sub">Esté atento a la pantalla. Esta ventana se cierra sola.</p>
+      <button id="ticket-ok" class="boton">Listo</button>
+    </section>
+  </main>
+
+  <script src="/static/comun.js"></script>
+  <script>
+    "use strict";
+    const { api, conectar, el, indicadorConexion, avisar } = Turnos;
+    const $ = (id) => document.getElementById(id);
+    let cierreTicket;
+
+    // Los botones salen del servidor (/api/tipos): un tipo nuevo aparece solo.
+    async function cargarTipos() {
+      const tipos = await api("GET", "/api/tipos");
+      $("tipos").replaceChildren(...tipos.map((t) =>
+        el("button", { class: "tipo", dataset: { tipo: t.tipo }, onclick: () => pedirTurno(t.tipo) },
+          el("span", { class: "letra" }, t.prefijo),
+          el("span", { class: "nombre" }, t.etiqueta),
+          t.descripcion && el("span", { class: "descripcion" }, t.descripcion))));
+    }
+
+    async function pedirTurno(tipo) {
+      const botones = document.querySelectorAll(".tipo");
+      botones.forEach((b) => (b.disabled = true));
+      try {
+        mostrarTicket(await api("POST", "/api/turnos", { tipo }));
+      } catch (error) {
+        avisar(error.message, true);
+      } finally {
+        botones.forEach((b) => (b.disabled = false));
+      }
+    }
+
+    function mostrarTicket(turno) {
+      $("ticket").dataset.tipo = turno.tipo;
+      $("ticket-codigo").textContent = turno.codigo;
+      $("ticket-detalle").textContent = turno.turnos_antes > 0
+        ? `Turnos antes que usted: ${turno.turnos_antes}`
+        : "¡Usted es el siguiente!";
+      $("eleccion").hidden = true;
+      $("ticket").hidden = false;
+      clearTimeout(cierreTicket);
+      cierreTicket = setTimeout(volver, 8000);
+    }
+
+    function volver() {
+      clearTimeout(cierreTicket);
+      $("ticket").hidden = true;
+      $("eleccion").hidden = false;
+    }
+
+    $("ticket-ok").addEventListener("click", volver);
+    cargarTipos().catch((e) => avisar(e.message, true));
+    conectar({
+      alMensaje: (msg) => ($("cuantos").textContent = msg.cola.en_espera.length),
+      alCambiarConexion: indicadorConexion($("conexion")),
+    });
+  </script>
+</body>
+</html>

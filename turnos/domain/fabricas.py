@@ -42,6 +42,9 @@ class CreadorTurno(ABC):
     def etiqueta(self) -> str:
         """Texto para mostrar al público, p. ej. ``"General"``."""
 
+    descripcion: str = ""
+    """Ayuda opcional que el kiosko muestra bajo la etiqueta."""
+
     @abstractmethod
     def crear_turno(self, codigo: str, secuencia: int, ahora: datetime) -> Turno:
         """Factory method: construye el turno concreto de este tipo."""
@@ -59,6 +62,7 @@ class CreadorTurnoGeneral(CreadorTurno):
     tipo = "GENERAL"
     prefijo = "G"
     etiqueta = "General"
+    descripcion = "Atención en orden de llegada"
 
     @override
     def crear_turno(self, codigo: str, secuencia: int, ahora: datetime) -> Turno:
@@ -77,6 +81,7 @@ class CreadorTurnoPreferencial(CreadorTurno):
     tipo = "PREFERENCIAL"
     prefijo = "P"
     etiqueta = "Preferencial"
+    descripcion = "Adultos mayores, embarazadas o personas con discapacidad"
 
     @override
     def crear_turno(self, codigo: str, secuencia: int, ahora: datetime) -> Turno:
@@ -95,6 +100,7 @@ class CreadorTurnoCita(CreadorTurno):
     tipo = "CITA"
     prefijo = "C"
     etiqueta = "Con cita"
+    descripcion = "Tengo una cita agendada"
 
     @override
     def crear_turno(self, codigo: str, secuencia: int, ahora: datetime) -> Turno:

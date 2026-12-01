@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Operador · Turnos en vivo</title>
+  <link rel="stylesheet" href="/static/estilos.css">
+</head>
+<body>
+  <header class="barra">
+    <span class="marca">Turnos en vivo · Panel de operador</span>
+    <span id="conexion" class="conexion">Conectando…</span>
+  </header>
+
+  <main class="operador-main">
+    <form id="form-llamar" class="controles">
+      <label>Mi puesto
+        <input id="puesto" required maxlength="30" placeholder="Ej.: Silla 1" autocomplete="off">
+      </label>
+      <button id="llamar" class="boton" type="submit">Llamar siguiente</button>
+      <span id="estrategia" class="estrategia"></span>
+    </form>
+
+    <div class="columnas">
+      <section class="panel">
+        <h2>En atención <span id="total-atencion">0</span></h2>
+        <ul id="en-atencion" class="lista"></ul>
+      </section>
+      <section class="panel">
+        <h2>En espera <span id="total-espera">0</span></h2>
+        <ol id="en-espera" class="lista"></ol>
+      </section>
+    </div>
+  </main>
+
+  <script src="/static/comun.js"></script>
+  <script>
+    "use strict";
+    const { api, conectar, el, indicadorConexion, avisar, hora } = Turnos;
+    const $ = (id) => document.getElementById(id);
+
+    // El puesto se recuerda en este navegador.
+    $("puesto").value = localStorage.getItem("puesto") || "Puesto 1";
+    $("puesto").addEventListener("change", () => localStorage.setItem("puesto", $("puesto").value.trim()));
+
+    async function ejecutar(promesa, exito) {
+      try {
+        const turno = await promesa;
+        avisar(exito(turno));
+      } catch (error) {
+        avisar(error.message, true);
+      }
+    }
+
+    $("form-llamar").addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      $("llamar").disabled = true;
+      await ejecutar(api("POST", "/api/turnos/siguiente", { puesto: $("puesto").value }),
+        (t) => `Llamando ${t.codigo} a ${t.puesto}`);
+      $("llamar").disabled = false;
+    });
+
+    const atender = (t) => ejecutar(api("POST", `/api/turnos/${t.id}/atender`), (r) => `${r.codigo} atendido`);
+    const cancelar = (t) => {
+      if (confirm(`¿Cancelar el turno ${t.codigo}?`)) {
+        ejecutar(api("POST", `/api/turnos/${t.id}/cancelar`), (r) => `${r.codigo} cancelado`);
+      }
+    };
+
+    function filaAtencion(t) {
+      const mia = t.puesto === $("puesto").value.trim();
+      return el("li", { class: mia ? "fila mia" : "fila", dataset: { tipo: t.tipo } },
+        el("span", { class: "codigo" }, t.codigo),
+        el("span", { class: "meta" }, `${t.puesto} · llamado ${hora(t.actualizado_en)}`),
+        el("span", { class: "acciones" },
+          el("button", { class: "boton exito", onclick: () => atender(t) }, "Atendido"),
+          el("button", { class: "boton peligro", onclick: () => cancelar(t) }, "Cancelar")));
+    }
+
+    function filaEspera(t, indice) {
+      return el("li", { class: "fila", dataset: { tipo: t.tipo } },
+        el("span", { class: "pos" }, indice + 1),
+        el("span", {},
+          el("span", { class: "codigo" }, t.codigo), " ",
+          el("span", { class: "chip", dataset: { tipo: t.tipo } }, t.tipo.toLowerCase()), " ",
+          el("span", { class: "meta" }, `desde ${hora(t.creado_en)}`)),
+        el("span", { class: "acciones" },
+          el("button", { class: "boton peligro", onclick: () => cancelar(t) }, "Cancelar")));
+    }
+
+    function lista(nodo, turnos, fila, textoVacio) {
+      nodo.replaceChildren(...(turnos.length ? turnos.map(fila) : [el("li", { class: "vacio" }, textoVacio)]));
+    }
+
+    function pintar({ cola }) {
+      lista($("en-atencion"), cola.en_atencion, filaAtencion, "Nadie en atención");
+      lista($("en-espera"), cola.en_espera, filaEspera, "No hay turnos en espera");
+      $("total-atencion").textContent = cola.en_atencion.length;
+      $("total-espera").textContent = cola.en_espera.length;
+      $("estrategia").textContent = `Orden de la cola: ${cola.estrategia}`;
+    }
+
+    conectar({ alMensaje: pintar, alCambiarConexion: indicadorConexion($("conexion")) });
+  </script>
+</body>
+</html>
