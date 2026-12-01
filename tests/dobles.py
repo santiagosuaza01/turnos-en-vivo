@@ -81,6 +81,8 @@ class RepositorioEnMemoria(TurnoRepository):
         if turno.id is None:
             turno.asignar_id(self._siguiente_id)
             self._siguiente_id += 1
+        elif turno.id not in self._turnos:
+            raise TurnoNoEncontrado(turno.id)
         self._turnos[turno.id] = turno  # type: ignore[index]
         return turno
 

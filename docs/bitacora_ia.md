@@ -105,3 +105,22 @@ Al final todos los tests deben pasar.
 `test_arquitectura.py` ahora vigila también `application/`.
 
 **Resultado:** `91 passed`.
+
+## Etapa 3 — Persistencia con SQLite
+
+**Prompt:** el de arriba (etapa 3: "SQLite").
+
+**Qué generó la IA:**
+
+- `turnos/infrastructure/sqlite_repositorio.py`: `SQLiteTurnoRepository`, el adaptador del puerto `TurnoRepository`.
+  - Tabla `turnos` con la restricción `UNIQUE (tipo, fecha, secuencia)` y un índice por estado.
+  - La numeración se reinicia cada día: `MAX(secuencia)` por tipo y fecha.
+  - El estado se guarda por nombre y se reconstruye con la tabla del dominio (`estado_desde_nombre`), sin `if/elif`.
+  - Los estados "activos" se piden al dominio (`nombres_estados_activos()`), así que si se agrega un estado nuevo no hay que tocar el SQL.
+  - Usa una sola conexión con `check_same_thread=False` protegida con un `Lock`, porque FastAPI atiende las rutas síncronas en varios hilos. Acepta `":memory:"`.
+- `tests/test_repositorio.py`:
+  - **Pruebas de contrato** que corren contra las dos implementaciones del puerto (memoria y SQLite): insertar, actualizar, turno inexistente, listar activos y numeración por tipo y día.
+  - Pruebas propias de SQLite: los datos sobreviven a un reinicio (cerrar y reabrir el archivo), base en memoria, e integración Facade + SQLite con 20 hilos concurrentes.
+- `RepositorioEnMemoria` se ajustó para cumplir el mismo contrato: actualizar un id inexistente lanza `TurnoNoEncontrado`.
+
+**Resultado:** `109 passed`.
