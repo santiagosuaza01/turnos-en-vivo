@@ -19,6 +19,7 @@ STDLIB = sys.stdlib_module_names
 # capa -> prefijos de módulos propios que puede importar
 REGLAS_DE_DEPENDENCIA: dict[str, tuple[str, ...]] = {
     "domain": ("turnos.domain",),
+    "application": ("turnos.domain", "turnos.application"),
 }
 
 NOMBRES_DE_ESTADO_O_TIPO = {"ESPERANDO", "LLAMADO", "ATENDIDO", "CANCELADO", "GENERAL", "PREFERENCIAL", "CITA"}

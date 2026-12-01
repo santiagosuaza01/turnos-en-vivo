@@ -79,3 +79,29 @@ Al final todos los tests deben pasar.
 **Pruebas** (`tests/`): `test_estados.py` (todas las transiciones válidas e inválidas), `test_fabricas.py` (códigos, registro y un tipo nuevo agregado sin modificar código), `test_cola.py` (las dos estrategias, una estrategia propia inyectada, la instantánea) y `test_arquitectura.py`. Esta última analiza el código con `ast` y verifica que `domain/` solo importe la librería estándar y que no haya `if/elif`, `match`, `isinstance` ni comparaciones con nombres de estado o tipo. Incluye además una prueba que comprueba que el detector sí encuentra infracciones.
 
 **Resultado:** `64 passed`.
+
+## Etapa 2 — Aplicación + pruebas
+
+**Prompt:** el de arriba (etapa 2: "aplicación+tests").
+
+**Qué generó la IA** (`turnos/application/`, depende solo de `domain/`):
+
+| Archivo | Contenido |
+|---|---|
+| `casos_uso.py` | `SolicitarTurno`, `LlamarSiguiente`, `AtenderTurno`, `CancelarTurno`, `ConsultarEstadoCola` y `ListarTiposDeTurno`. La base `CasoDeUsoQueNotifica` es el sujeto del **Observer**: guarda el cambio y publica un `EventoTurno` con la cola actualizada. `AtenderTurno` y `CancelarTurno` comparten un *Template Method* (`TransicionDeTurno`: buscar → aplicar → guardar → notificar), así no se repite código ni hace falta un `if` sobre la acción. El reloj se inyecta (`type Reloj = Callable[[], datetime]`, sintaxis de Python 3.12). |
+| `difusor.py` | `DifusorEventos`: un `Notificador` que reparte cada evento a varios observadores (`suscribir`/`desuscribir`). Si un observador falla, el error queda en el log y los demás reciben el evento igual. |
+| `servicio.py` | **Facade** `ServicioTurnos` con `solicitar_turno`, `llamar_siguiente`, `atender`, `cancelar`, `estado_cola` y `tipos_disponibles`. Recibe los casos de uso ya construidos (el cableado se hace en `main.py`) y serializa las operaciones con un `RLock`, para que dos kioskos no reciban el mismo número. |
+
+**Decisión de diseño:** el Facade no crea sus casos de uso, los recibe ya armados. Así se cumple al pie de la letra que las dependencias solo se conectan en el composition root.
+
+**Pruebas:** `tests/dobles.py` agrega adaptadores falsos de los puertos (`RepositorioEnMemoria`, `NotificadorEspia`) y `armar_servicio`, un mini composition root para las pruebas. `test_servicio.py` cubre:
+
+- Numeración consecutiva por tipo, y que se reinicia al día siguiente.
+- Las dos estrategias aplicadas a `llamar_siguiente`.
+- Cola vacía, transiciones inválidas y turnos que no existen, verificando que en esos casos no se guarda ni se notifica nada.
+- 50 hilos pidiendo turno al mismo tiempo sin que se repita ningún número.
+- Varios observadores, incluido uno que falla.
+
+`test_arquitectura.py` ahora vigila también `application/`.
+
+**Resultado:** `91 passed`.
