@@ -182,6 +182,62 @@ Al final todos los tests deben pasar.
 
 ---
 
+## Auditoría
+
+Después de la etapa 5, Santiago le pidió a la IA que actuara como revisor estricto de arquitectura y auditara todo el código contra un checklist propio. **Todos los problemas de la tabla se detectaron en esta auditoría con el checklist de Santiago**, no durante las etapas 1 a 5.
+
+**Prompt:**
+
+```text
+Actúa como revisor estricto de arquitectura y audita TODO el código de este proyecto contra esta lista:
+1. ¿domain/ importa algo de application/, infrastructure/ o librerías externas?
+2. ¿Hay if/elif/match sobre tipo de turno o estado (viola OCP/LSP)?
+3. ¿Turno modifica su estado directamente en vez de delegar en el objeto State?
+4. ¿Alguna clase crea sus dependencias en vez de recibirlas (viola DIP)? ¿Fuera de main.py?
+5. ¿Algún caso de uso o la Facade tiene más de una responsabilidad (SRP)?
+6. ¿La API FastAPI contiene lógica de negocio que debería estar en dominio/aplicación?
+7. ¿El WebSocket maneja desconexiones de clientes sin romperse?
+8. ¿Los tests cubren transiciones inválidas, ambas estrategias y las tres fábricas?
+9. ¿El UML coincide con las clases reales?
+Para CADA problema real encontrado: corrígelo, corre los tests y agrega una sección "Auditoría"
+a docs/bitacora_ia.md con una tabla: # | Qué había generado la IA | Problema | Principio violado |
+Corrección aplicada | Archivo. Indica que fue detectado en la auditoría con el checklist de
+Santiago. No inventes problemas: si un punto está bien, dilo en un resumen final.
+Haz commit "auditoría arquitectónica" y luego git push.
+```
+
+**Método:** se leyó todo el código (Python, JavaScript y CSS), las pruebas y los diagramas. Antes de corregir, cada problema de código se reprodujo con un script y después se escribió una prueba de regresión. Se comprobó que esa prueba **falla con el código original** y pasa con la corrección.
+
+### Problemas encontrados y corregidos
+
+| # | Qué había generado la IA | Problema | Principio violado | Corrección aplicada | Archivo |
+|---|---|---|---|---|---|
+| 1 | *(Punto 6, etapa 4)* La ruta `POST /api/turnos` llamaba a `servicio.solicitar_turno(tipo)` y después a `servicio.estado_cola().posicion_de(turno.id)` para armar `turnos_antes`. | La API componía lógica de aplicación con **dos** llamadas al Facade, cada una con su propio candado. Si un operador llamaba ese turno entre ambas, el kiosko recibía `turnos_antes = null` y mostraba "¡Usted es el siguiente!" a alguien que ya había sido llamado. Se reprodujo en 7 de 300 peticiones con un operador llamando en paralelo. | Arquitectura hexagonal y SRP: el adaptador de entrada solo debe traducir HTTP ↔ Facade; la lógica va en la aplicación. Además, el caso de uso no era atómico. | `SolicitarTurno` devuelve un `TicketEmitido(turno, turnos_antes)`, con la posición tomada de la **misma** `EstadoCola` que se envía a las pantallas y dentro del candado. El Facade lo expone y la API solo lo serializa (`ticket_a_dict`): una petición = una llamada al Facade. Pruebas: 200 tickets con un operador en paralelo, ninguno sin posición; el `turnos_antes` coincide con la foto del evento. | `turnos/application/casos_uso.py`, `turnos/application/servicio.py`, `turnos/infrastructure/api.py`, `turnos/infrastructure/serializadores.py`, `tests/test_api.py`, `tests/test_servicio.py` |
+| 2 | *(Punto 7, etapa 4)* `WebSocketNotificador._dar_bienvenida` agregaba la pantalla a `_clientes` después de enviarle el `estado_inicial`. | Si la pantalla se desconectaba mientras esperaba su bienvenida, `desconectar()` corría primero (todavía no había nada que quitar) y la bienvenida la registraba después: un **cliente zombi**. Si el transporte lanza error al enviarle, el zombi recién se limpia en la siguiente difusión. Si el envío se pierde en silencio, no se limpia nunca y `conectados` da un número falso. | Observer: la desuscripción de un observador debe ser definitiva. Había una condición de carrera en el registro de observadores. | Conjunto `_por_saludar`: `conectar` agrega a la pantalla, `desconectar` la saca de los dos conjuntos y la bienvenida solo la registra si sigue ahí antes y después de enviar. Prueba: una pantalla que se va durante su bienvenida no queda registrada ni recibe eventos. | `turnos/infrastructure/websocket_notificador.py`, `tests/test_websocket_notificador.py` |
+| 3 | *(Punto 7, etapa 4)* En la bienvenida: `except Exception: return  # se desconectó antes de recibir nada`. | Cualquier error se tomaba como una desconexión del cliente, incluso un error del servidor al armar el estado inicial (por ejemplo, SQLite bloqueada). El socket quedaba abierto pero sin registrar: la pantalla decía "En vivo" y nunca se actualizaba, y como la conexión seguía abierta, el navegador no se reconectaba. El error tampoco quedaba en el log. | Fallar de forma visible (*fail-fast*): no silenciar errores ni confundir su causa. | Se separan los dos casos. Si falla el estado inicial, el error va al log y se cierra el socket con el código 1011 para que `comun.js` se reconecte solo. Si falla el envío, se trata como desconexión. Prueba con un estado inicial que lanza una excepción. | `turnos/infrastructure/websocket_notificador.py`, `tests/test_websocket_notificador.py` |
+| 4 | *(Punto 9, etapa 5)* Diagrama de clases en Mermaid. | No incluía la funcionalidad de tipos de turno agregada en la etapa 4: faltaban la clase `ListarTiposDeTurno`, la dependencia `ServicioTurnos → ListarTiposDeTurno` (el Facade recibe seis casos de uso y el diagrama mostraba cinco) y la ruta `GET /api/tipos` en la API. | Consistencia entre modelo y código: el UML debe describir el sistema real. | Se agregaron la clase, sus relaciones con el Facade y con `RegistroFabricas`, y la ruta. También se agregó `TicketEmitido` (corrección 1). | `docs/uml/diagrama_clases.md` |
+| 5 | *(Punto 9, etapa 5)* Diagrama de clases en Mermaid. | Faltaban relaciones y miembros que otras clases sí usan. No se veía la relación de vuelta del State (los estados llaman a `Turno._cambiar_estado` y `_asignar_puesto`) ni quién inyecta la estrategia en la `Cola` (`ConsultarEstadoCola`). También faltaban `Turno.en_espera/en_atencion/es_final` (los usa la `Cola`), `asignar_id`, `CreadorTurno.descripcion`, `WebSocketNotificador.iniciar/detener`, `SQLiteTurnoRepository.cerrar`, la firma real de `crear_aplicacion` y los enums `Prioridad` y `TipoEvento`. | Consistencia entre modelo y código. | Se agregaron esas relaciones, miembros y enums. | `docs/uml/diagrama_clases.md` |
+| 6 | *(Punto 9, etapa 5)* Diagrama de secuencia "solicitar turno → pantalla" y su lectura. | (a) El bloque `par` indicaba que los dos observadores se notifican **en paralelo**, pero `DifusorEventos.notificar` los recorre con un `for`, uno tras otro. (b) La "Lectura del diagrama" citaba números de paso que no coincidían con el `autonumber` desde el paso 4 (decía "Factory Method, pasos 4–8" cuando eran 4–10, y así hasta el final). (c) No mostraba la segunda consulta que hacía la API para `turnos_antes`. | Consistencia entre modelo y código. | Notificaciones secuenciales con una nota explicativa, el paso nuevo donde el caso de uso calcula `turnos_antes` (paso 24) y la lectura renumerada. Los tres bloques Mermaid del proyecto se validaron con `mermaid.parse` (Mermaid 11.17.2), comprobando antes que el validador sí rechaza un diagrama roto. | `docs/uml/secuencia_solicitar_turno.md` |
+
+También se actualizaron `docs/arquitectura.md` (§3.5 Facade y §4 tiempo real) y el número de pruebas del `README.md`.
+
+### Puntos del checklist sin problemas
+
+| Punto | Veredicto | Evidencia |
+|---|---|---|
+| 1. `domain/` sin dependencias indebidas | ✔ Correcto | Solo importa la librería estándar y el propio `turnos.domain`. Lo hace cumplir `tests/test_arquitectura.py` con `ast`. |
+| 2. Sin `if/elif/match` sobre tipo o estado | ✔ Correcto | `domain/` y `application/` los vigila `test_arquitectura.py`. En `infrastructure/` y en el JavaScript se revisaron a mano: los `if` que hay son sobre `id is None`, cola vacía, conexión, etc., nunca sobre tipo o estado. El CSS asigna colores con selectores `[data-tipo=...]` y tiene un valor por defecto, así que un tipo nuevo no rompe nada. |
+| 3. `Turno` delega en el State | ✔ Correcto | `llamar`, `atender` y `cancelar` solo hacen `self._estado.<acción>(self, ...)`. `_estado` cambia únicamente en el constructor y en `_cambiar_estado`, que solo llaman los estados. |
+| 4. Inversión de dependencias | ✔ Correcto | Fuera de `main.py` nadie construye repositorios, notificadores, fábricas, estrategias, casos de uso ni el reloj. Lo que sí se crea adentro son detalles propios de cada clase (el `RLock` del Facade, la conexión `sqlite3` del adaptador SQLite, la cola de asyncio del notificador) o valores del dominio (`Cola`, `EventoTurno`, el siguiente estado). |
+| 5. SRP en casos de uso y Facade | ✔ Correcto | Cada caso de uso cumple una sola intención. El Facade delega y además marca el límite de consistencia con el candado, que es parte de su función como servicio de aplicación y es una decisión documentada (`arquitectura.md` §6), no una segunda responsabilidad. `ConsultarEstadoCola` expone `cola()` y `ejecutar()`, pero ambos sirven a lo mismo: armar la cola. |
+| 8. Cobertura de pruebas | ✔ Correcto | Las 8 transiciones inválidas (las 12 combinaciones estado × acción menos las 4 válidas) están en `test_estados.py`, además de los 409 por HTTP. Ambas estrategias se prueban en dominio, aplicación y API. Las tres fábricas están parametrizadas en `test_fabricas.py`. |
+
+Los puntos 6, 7 y 9 tenían problemas reales (tabla anterior).
+
+**Resultado:** `135 passed` (131 anteriores, ajustadas al nuevo `TicketEmitido`, más 4 de regresión), estable en 5 corridas seguidas. Además se hizo una prueba de humo con `uvicorn` real: ticket por HTTP con `turnos_antes`, evento recibido por un cliente WebSocket real y un corte abrupto de otra pantalla sin afectar al servidor.
+
+---
+
 ## Resumen
 
 | Etapa | Commit | Pruebas acumuladas |
@@ -191,5 +247,6 @@ Al final todos los tests deben pasar.
 | 3. SQLite | `Etapa 3: adaptador SQLiteTurnoRepository + pruebas de contrato` | 109 |
 | 4. FastAPI + WebSocket + HTML | `Etapa 4: API FastAPI, WebSocket en tiempo real y pantallas HTML` | 131 |
 | 5. Documentación | `Etapa 5: documentación, diagramas UML y README` | 131 |
+| Auditoría (checklist de Santiago) | `auditoría arquitectónica` | 135 |
 
 **Revisión humana recomendada:** probar las tres pantallas en un navegador real, porque la IA verificó el HTML y el JavaScript con pruebas automáticas y con `node --check`, pero no las vio dibujadas. También conviene revisar que las explicaciones de `arquitectura.md` coincidan con lo visto en clase.

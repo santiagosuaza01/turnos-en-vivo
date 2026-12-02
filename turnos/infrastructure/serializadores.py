@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from turnos.application import TicketEmitido
 from turnos.domain import CreadorTurno, EstadoCola, EventoTurno, Turno
 
 type Json = dict[str, Any]
@@ -23,6 +24,10 @@ def turno_a_dict(turno: Turno) -> Json:
         "creado_en": turno.creado_en.isoformat(timespec="seconds"),
         "actualizado_en": turno.actualizado_en.isoformat(timespec="seconds"),
     }
+
+
+def ticket_a_dict(ticket: TicketEmitido) -> Json:
+    return {**turno_a_dict(ticket.turno), "turnos_antes": ticket.turnos_antes}
 
 
 def estado_cola_a_dict(estado: EstadoCola) -> Json:

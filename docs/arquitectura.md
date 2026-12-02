@@ -155,7 +155,9 @@ Los clientes del WebSocket también se suscriben dinámicamente: cada navegador 
 
 **Problema.** La API necesitaría conocer y coordinar seis casos de uso, la cola, la estrategia y las fábricas.
 
-**Solución.** `ServicioTurnos` ofrece `solicitar_turno`, `llamar_siguiente`, `atender`, `cancelar`, `estado_cola` y `tipos_disponibles`. La API **solo** conoce esta clase. Además, el Facade serializa las operaciones con un `RLock` (ver §5).
+**Solución.** `ServicioTurnos` ofrece `solicitar_turno`, `llamar_siguiente`, `atender`, `cancelar`, `estado_cola` y `tipos_disponibles`. La API **solo** conoce esta clase, y cada petición HTTP es **una sola** llamada al Facade. Además, el Facade serializa las operaciones con un `RLock` (ver §5).
+
+`solicitar_turno` devuelve un `TicketEmitido` (el turno y `turnos_antes`). El caso de uso calcula la posición con la misma foto de la cola que envía a las pantallas, dentro del candado, así que el ticket y la pantalla nunca se contradicen.
 
 *Archivo:* `application/servicio.py`.
 
@@ -192,6 +194,8 @@ FastAPI ejecuta las rutas síncronas (`def`) en un *pool* de hilos, mientras que
 3. Allá entra en una `asyncio.Queue`. Un **único despachador** la consume y envía cada mensaje a todos los clientes, **en orden**. Si hubiera una tarea por mensaje, dos envíos podrían entrelazarse y una pantalla podría quedar mostrando una foto vieja.
 4. Cuando una pantalla se conecta, su mensaje de bienvenida (`estado_inicial`) pasa por la misma cola, así nunca queda "adelantado" respecto a los eventos.
 5. Si un cliente falla al recibir, se descarta. Los navegadores se reconectan solos (`comun.js`, espera creciente de 0,5 s a 8 s).
+6. Si una pantalla se desconecta antes de recibir su `estado_inicial`, ya no queda registrada: mientras espera su bienvenida está en un conjunto aparte (`_por_saludar`) del que `desconectar` también la saca.
+7. Si lo que falla es armar el estado inicial (un error del servidor, no del cliente), el error queda en el log y la conexión se cierra con el código 1011. Así el navegador se reconecta solo, en vez de quedar mostrando "En vivo" sin recibir nada.
 
 El despachador arranca y se detiene con el *lifespan* de FastAPI.
 

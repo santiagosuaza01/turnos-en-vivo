@@ -17,10 +17,20 @@ namespace Dominio {
         +tipo str
         +prioridad int
         +puesto str
+        +en_espera bool
+        +en_atencion bool
+        +es_final bool
+        +asignar_id(turno_id)
         +llamar(puesto, ahora)
         +atender(ahora)
         +cancelar(ahora)
         ~_cambiar_estado(nuevo, ahora)
+        ~_asignar_puesto(puesto)
+    }
+    class Prioridad {
+        <<enumeration>>
+        NORMAL
+        ALTA
     }
     class EstadoTurno {
         <<abstract>>
@@ -65,7 +75,9 @@ namespace Dominio {
         +tipo str
         +prefijo str
         +etiqueta str
+        +descripcion str
         +emitir(secuencia, ahora) Turno
+        +codigo_para(secuencia) str
         +crear_turno(codigo, secuencia, ahora)* Turno
     }
     class CreadorTurnoGeneral
@@ -77,6 +89,13 @@ namespace Dominio {
         +creadores() list~CreadorTurno~
     }
 
+    class TipoEvento {
+        <<enumeration>>
+        TURNO_SOLICITADO
+        TURNO_LLAMADO
+        TURNO_ATENDIDO
+        TURNO_CANCELADO
+    }
     class EventoTurno {
         <<dataclass>>
         +tipo TipoEvento
@@ -100,7 +119,7 @@ namespace Aplicacion {
     class ServicioTurnos {
         <<Facade>>
         -_candado RLock
-        +solicitar_turno(tipo) Turno
+        +solicitar_turno(tipo) TicketEmitido
         +llamar_siguiente(puesto) Turno
         +atender(turno_id) Turno
         +cancelar(turno_id) Turno
@@ -109,10 +128,15 @@ namespace Aplicacion {
     }
     class CasoDeUsoQueNotifica {
         <<abstract>>
-        #_guardar_y_notificar(turno, tipo) Turno
+        #_guardar_y_notificar(turno, tipo) EventoTurno
     }
     class SolicitarTurno {
-        +ejecutar(tipo) Turno
+        +ejecutar(tipo) TicketEmitido
+    }
+    class TicketEmitido {
+        <<dataclass>>
+        +turno Turno
+        +turnos_antes int
     }
     class LlamarSiguiente {
         +ejecutar(puesto) Turno
@@ -128,6 +152,9 @@ namespace Aplicacion {
         +cola() Cola
         +ejecutar() EstadoCola
     }
+    class ListarTiposDeTurno {
+        +ejecutar() list~CreadorTurno~
+    }
     class DifusorEventos {
         +suscribir(observador)
         +desuscribir(observador)
@@ -142,10 +169,14 @@ namespace Infraestructura {
         +obtener(turno_id) Turno
         +listar_activos() list~Turno~
         +siguiente_secuencia(tipo, fecha) int
+        +cerrar()
     }
     class WebSocketNotificador {
         -_clientes set
+        -_por_saludar set
         -_pendientes Queue
+        +iniciar()
+        +detener()
         +conectar(websocket, instantanea)
         +desconectar(websocket)
         +notificar(evento)
@@ -156,6 +187,7 @@ namespace Infraestructura {
     }
     class API_FastAPI {
         <<adaptador de entrada>>
+        +GET /api/tipos
         +POST /api/turnos
         +POST /api/turnos/siguiente
         +POST /api/turnos/id/atender
@@ -165,12 +197,15 @@ namespace Infraestructura {
     }
     class main {
         <<composition root>>
-        +crear_aplicacion() FastAPI
+        +crear_aplicacion(ruta_db, estrategia) FastAPI
+        +crear_estrategia(nombre) EstrategiaOrden
     }
 }
 
 %% STATE
 Turno --> EstadoTurno : delega en su estado (State)
+EstadoTurno ..> Turno : _cambiar_estado y _asignar_puesto
+Turno --> Prioridad
 EstadoTurno <|-- Esperando
 EstadoTurno <|-- Llamado
 EstadoTurno <|-- Atendido
@@ -188,9 +223,11 @@ CreadorTurno <|-- CreadorTurnoGeneral
 CreadorTurno <|-- CreadorTurnoPreferencial
 CreadorTurno <|-- CreadorTurnoCita
 CreadorTurno ..> Turno : crea (Factory Method)
+CreadorTurno ..> Prioridad : decide
 RegistroFabricas o-- CreadorTurno : tipo a fabrica
 
 %% OBSERVER
+EventoTurno --> TipoEvento
 EventoTurno --> Turno
 EventoTurno --> EstadoCola
 CasoDeUsoQueNotifica --> Notificador : notifica cada cambio (Observer)
@@ -207,8 +244,12 @@ CasoDeUsoQueNotifica <|-- TransicionDeTurno
 TransicionDeTurno <|-- AtenderTurno
 TransicionDeTurno <|-- CancelarTurno
 SolicitarTurno --> RegistroFabricas
+SolicitarTurno ..> TicketEmitido : devuelve
+ListarTiposDeTurno --> RegistroFabricas
 CasoDeUsoQueNotifica --> ConsultarEstadoCola
 ConsultarEstadoCola ..> Cola : arma
+ConsultarEstadoCola --> TurnoRepository
+ConsultarEstadoCola --> EstrategiaOrden : la inyecta en Cola
 
 %% FACADE
 ServicioTurnos --> SolicitarTurno
@@ -216,6 +257,7 @@ ServicioTurnos --> LlamarSiguiente
 ServicioTurnos --> AtenderTurno
 ServicioTurnos --> CancelarTurno
 ServicioTurnos --> ConsultarEstadoCola
+ServicioTurnos --> ListarTiposDeTurno
 
 %% PUERTOS Y ADAPTADORES
 TurnoRepository <|.. SQLiteTurnoRepository
@@ -225,6 +267,9 @@ main ..> API_FastAPI : arma
 main ..> ServicioTurnos : arma
 main ..> SQLiteTurnoRepository : arma
 main ..> DifusorEventos : arma
+main ..> WebSocketNotificador : arma
+main ..> NotificadorConsola : arma
+main ..> RegistroFabricas : arma
 
 note for EstadoTurno "STATE: cada estado sobrescribe solo sus transiciones válidas. El resto lanza TransicionInvalida."
 note for RegistroFabricas "FACTORY METHOD + registro: un tipo nuevo es otra subclase registrada en main.py (OCP)."

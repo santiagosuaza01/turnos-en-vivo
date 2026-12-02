@@ -83,7 +83,7 @@ Para empezar desde cero, detén el servidor y borra `turnos.db`.
 pytest
 ```
 
-Hay 131 pruebas que cubren:
+Hay 135 pruebas que cubren:
 
 - Dominio: estados, fábricas, estrategias y cola.
 - Casos de uso a través del Facade.

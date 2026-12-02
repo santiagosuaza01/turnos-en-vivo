@@ -29,6 +29,7 @@ from turnos.infrastructure.serializadores import (
     creador_a_dict,
     estado_cola_a_dict,
     mensaje_inicial,
+    ticket_a_dict,
     turno_a_dict,
 )
 from turnos.infrastructure.websocket_notificador import WebSocketNotificador
@@ -99,8 +100,7 @@ def crear_api(
 
     @app.post("/api/turnos", status_code=status.HTTP_201_CREATED, summary="Solicitar turno (kiosko)")
     def solicitar_turno(solicitud: SolicitudTurno) -> Json:
-        turno = servicio.solicitar_turno(solicitud.tipo)
-        return {**turno_a_dict(turno), "turnos_antes": servicio.estado_cola().posicion_de(turno.id)}
+        return ticket_a_dict(servicio.solicitar_turno(solicitud.tipo))
 
     @app.post("/api/turnos/siguiente", summary="Llamar al siguiente turno (operador)")
     def llamar_siguiente(solicitud: SolicitudLlamado) -> Json:

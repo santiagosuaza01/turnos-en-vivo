@@ -21,6 +21,7 @@ from turnos.application.casos_uso import (
     LlamarSiguiente,
     ListarTiposDeTurno,
     SolicitarTurno,
+    TicketEmitido,
 )
 from turnos.domain import CreadorTurno, EstadoCola, Turno
 
@@ -44,7 +45,7 @@ class ServicioTurnos:
         self._listar_tipos = listar_tipos
         self._candado = threading.RLock()
 
-    def solicitar_turno(self, tipo: str) -> Turno:
+    def solicitar_turno(self, tipo: str) -> TicketEmitido:
         with self._candado:
             return self._solicitar.ejecutar(tipo)
 

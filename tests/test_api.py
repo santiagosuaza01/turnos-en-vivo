@@ -1,5 +1,6 @@
 """Adaptador de entrada FastAPI + WebSocket, armado por el composition root real."""
 
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -71,6 +72,28 @@ def test_solicitar_turno_devuelve_ticket_y_turnos_antes(cliente: TestClient) -> 
     assert primero["turnos_antes"] == 0
     assert pedir(cliente, "GENERAL")["turnos_antes"] == 1
     assert pedir(cliente, "preferencial")["turnos_antes"] == 0  # con prioridad se adelanta
+
+
+def test_turnos_antes_es_atomico_aunque_un_operador_llame_en_paralelo(tmp_path: Path) -> None:
+    """Auditoría (punto 6): la API hacía dos llamadas al Facade (pedir turno y luego
+    consultar la cola). Si entre ambas un operador llamaba ese turno, el kiosko recibía
+    ``turnos_antes = null`` y mostraba "¡Usted es el siguiente!" a alguien ya llamado."""
+    app = crear_aplicacion(ruta_db=str(tmp_path / "carrera.db"), estrategia="llegada")
+    with TestClient(app) as cliente:
+        alto = threading.Event()
+
+        def operador() -> None:
+            while not alto.is_set():
+                cliente.post("/api/turnos/siguiente", json={"puesto": "Silla 1"})
+
+        hilo = threading.Thread(target=operador)
+        hilo.start()
+        try:
+            sin_posicion = [t for t in (pedir(cliente, "GENERAL") for _ in range(200)) if t["turnos_antes"] is None]
+        finally:
+            alto.set()
+            hilo.join()
+    assert sin_posicion == []
 
 
 @pytest.mark.parametrize(

@@ -9,6 +9,7 @@ from turnos.application.casos_uso import (
     ListarTiposDeTurno,
     Reloj,
     SolicitarTurno,
+    TicketEmitido,
     TransicionDeTurno,
 )
 from turnos.application.difusor import DifusorEventos
@@ -25,5 +26,6 @@ __all__ = [
     "Reloj",
     "ServicioTurnos",
     "SolicitarTurno",
+    "TicketEmitido",
     "TransicionDeTurno",
 ]
